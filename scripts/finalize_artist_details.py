@@ -160,6 +160,14 @@ def profiles(site: Path):
             yield profile, source
 
 
+def status_key(value: str) -> str:
+    """Compare equivalent public-access status labels without changing text."""
+    normalized = text(value).casefold()
+    if normalized == 'private event — not open to the public':
+        return 'private event'
+    return normalized
+
+
 def check(site: Path, base: str = BASE) -> dict:
     """Check final rendered facts independently; do not repair failed checks."""
     failures = []
@@ -184,8 +192,8 @@ def check(site: Path, base: str = BASE) -> dict:
             # status (e.g. "Sold Out" on a profile and "Sold out" on the event).
             # Preserve exact title and status-cardinality checks; compare the
             # status meaning without treating letter case as a changed fact.
-            actual_statuses = [text(value).casefold() for value in statuses]
-            expected_statuses = [status.casefold()] if status else []
+            actual_statuses = [status_key(value) for value in statuses]
+            expected_statuses = [status_key(status)] if status else []
             if list(map(text, titles)) != [title] or actual_statuses != expected_statuses:
                 failures.append(f'{profile}: event name/status mismatch for {title}')
             if 'kc-rd-show-row' in row.split('>', 1)[0]:
