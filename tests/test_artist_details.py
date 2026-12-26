@@ -137,6 +137,20 @@ class ArtistDetailsTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 details.check(site)
 
+    def test_private_event_compact_label_matches_expanded_access_disclosure(self):
+        with tempfile.TemporaryDirectory() as temp:
+            site = Path(temp)
+            profile, before = self.fixture(site, status='Private Event — not open to the public')
+            after = details.render_profile(site, profile, before, details.BASE)
+            profile.write_text(after.replace('Private Event — not open to the public</span>',
+                                             'Private Event</span>'))
+            self.assertEqual(details.check(site)['statusRows'], 1)
+            for wrong in ('Open to the public', 'Private Event — open to the public', 'Scheduled'):
+                profile.write_text(after.replace('Private Event — not open to the public</span>',
+                                                 wrong + '</span>'))
+                with self.assertRaises(ValueError):
+                    details.check(site)
+
     def test_missing_event_fails_instead_of_silently_dropping_details(self):
         with tempfile.TemporaryDirectory() as temp:
             site = Path(temp)
