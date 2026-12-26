@@ -180,6 +180,54 @@ class MobileCalendarContentTests(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 verify_billing({'href': '/event/unverified/', 'artists': [], 'artistLinks': {}, 'lineupNotice': notice})
 
+    def test_current_published_pending_lineup_phrases(self):
+        for notice in (
+            "The organizer has yet to announce the performing artists.",
+            "The artist lineup is pending.",
+            "The festival has yet to announce the performers or individual concert dates and times.",
+        ):
+            with self.subTest(notice=notice):
+                self.assertEqual(lineup_notice('', notice), notice)
+                verify_billing({'href': '/event/show/', 'artists': [], 'artistLinks': {}, 'lineupNotice': notice})
+        self.assertEqual(lineup_notice('', 'The artist lineup is confirmed.'), '')
+
+    def test_empty_published_performer_list_requires_current_card_and_detail_agreement(self):
+        with tempfile.TemporaryDirectory() as temp:
+            site = Path(temp)
+            href = '/kingdom-circuit-test/event/published-empty/'
+            target = safe_page(site, href)
+            target.parent.mkdir(parents=True)
+            schema = {'@type': 'MusicEvent', 'startDate': '2027-03-06', 'performer': [],
+                      'description': 'A family-friendly night of live gospel rap.'}
+            def write_page(artist_line=''):
+                target.write_text('<h1>Gospel rap event</h1>' + artist_line
+                                  + '<script type="application/ld+json">'
+                                  + json.dumps(schema) + '</script>')
+            write_page()
+            default = read_detail(site, href)
+            with self.assertRaises(AssertionError):
+                verify_billing(default)
+            event = read_detail(site, href, allow_published_empty=True)
+            self.assertEqual(event['lineupNotice'], 'Performers are not listed in the published show information.')
+            self.assertEqual(event['artists'], [])
+            verify_billing(event)
+            with self.assertRaises(AssertionError):
+                verify_billing(dict(event, lineupEvidence=''))
+            with self.assertRaises(AssertionError):
+                verify_billing(dict(event, artistLinks={'Invented': '/artist/'}))
+            for performer in (None, [{'name': 'Named Artist'}]):
+                schema['performer'] = performer
+                write_page()
+                missing = read_detail(site, href, allow_published_empty=True)
+                self.assertEqual(missing['lineupNotice'], '')
+                with self.assertRaises(AssertionError):
+                    verify_billing(missing)
+            schema['performer'] = []
+            write_page('<p class="artist-line">Named Artist</p>')
+            named = read_detail(site, href, allow_published_empty=True)
+            self.assertEqual(named['artists'], ['Named Artist'])
+            self.assertNotIn('lineupEvidence', named)
+
     def test_renamed_archive_reuses_reviewed_title_and_artwork(self):
         with tempfile.TemporaryDirectory() as temp:
             site = Path(temp)
@@ -238,3 +286,4 @@ class MobileCalendarContentTests(unittest.TestCase):
         self.assertTrue(result['artwork'])
         self.assertEqual(result['position'],'50% 30%')
         self.assertIn('640w',result['srcset'])
+
