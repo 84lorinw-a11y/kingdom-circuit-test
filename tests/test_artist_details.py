@@ -121,6 +121,22 @@ class ArtistDetailsTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     details.check(site)
 
+    def test_final_gate_accepts_status_capitalization_but_rejects_different_facts(self):
+        with tempfile.TemporaryDirectory() as temp:
+            site = Path(temp)
+            profile, before = self.fixture(site, status='Sold out')
+            after = details.render_profile(site, profile, before, details.BASE)
+            profile.write_text(after.replace('Sold out</span>', 'Sold Out</span>'))
+            self.assertEqual(details.check(site)['statusRows'], 1)
+            for invalid in ('Available', 'Postponed', ''):
+                profile.write_text(after.replace('Sold out</span>', invalid + '</span>'))
+                with self.assertRaises(ValueError):
+                    details.check(site)
+            profile.write_text(after.replace('Example &amp; Friends — Night One</span>',
+                                             'Wrong title</span>'))
+            with self.assertRaises(ValueError):
+                details.check(site)
+
     def test_missing_event_fails_instead_of_silently_dropping_details(self):
         with tempfile.TemporaryDirectory() as temp:
             site = Path(temp)
@@ -138,3 +154,4 @@ class ArtistDetailsTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
