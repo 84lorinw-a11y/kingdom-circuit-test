@@ -54,7 +54,11 @@ LINEUP_NOTICE = re.compile(
     r'\b(?:lineup\s+(?:(?:and daily times\s+)?(?:(?:is|are)\s+)?to be announced|(?:has|have) not(?: yet)? been announced)'
     r'|no performer lineup has been announced|lineup TBA|performers have not been announced'
     r'|individual performance sets[^.]*have not been announced'
+    r'|(?:organizer|festival) has yet to announce the (?:performing artists|performers)'
+    r'|artist lineup is pending'
     r'|special guest without naming them|live DJ playing Christian hip-hop)\b', re.I)
+PUBLISHED_EMPTY_LINEUP_NOTICE = "Performers are not listed in the published show information."
+PUBLISHED_EMPTY_LINEUP_EVIDENCE = "published-empty-performer-list"
 
 
 def lineup_notice(source, description=""):
@@ -75,8 +79,11 @@ def lineup_notice(source, description=""):
 
 
 def verify_billing(event):
-    assert event['artists'] or (not event['artistLinks'] and lineup_notice(
-        '<p data-kc-event-notice>' + html.escape(event.get('lineupNotice', '')) + '</p>')), event['href']
+    notice = event.get('lineupNotice', '')
+    explicit_notice = lineup_notice('<p data-kc-event-notice>' + html.escape(notice) + '</p>')
+    published_empty = (event.get('lineupEvidence') == PUBLISHED_EMPTY_LINEUP_EVIDENCE
+                       and notice == PUBLISHED_EMPTY_LINEUP_NOTICE)
+    assert event['artists'] or (not event['artistLinks'] and (explicit_notice or published_empty)), event['href']
 
 
 def safe_page(site, href):
@@ -103,7 +110,7 @@ def valid_official_url(site, url):
             and candidate.is_file())
 
 
-def read_detail(site, href):
+def read_detail(site, href, *, allow_published_empty=False):
     source = safe_page(site, href).read_text()
     image_block = match_text(r'<div class="event-detail-media">(.*?)</div>', source)
     original = match_text(r'(<a\b[^>]*class="event-image-enlarge"[^>]*>)', image_block)
@@ -143,6 +150,15 @@ def read_detail(site, href):
         if candidates and any(name in roster for name in candidates): names = candidates
         if 'This event was cancelled.' in source: retained_status = 'Cancelled'
         elif 'This event was postponed.' in source: retained_status = 'Postponed'
+    notice = lineup_notice(source, str(schema.get("description") or ""))
+    evidence = {}
+    # Only upcoming cards with no billing can opt in. The detail must agree,
+    # and its published schema must explicitly contain an empty performer list.
+    # This is a disclosure of missing published billing, not a TBA claim.
+    if (allow_published_empty and not names and not links and not notice
+            and schema.get("performer") == []):
+        notice = PUBLISHED_EMPTY_LINEUP_NOTICE
+        evidence["lineupEvidence"] = PUBLISHED_EMPTY_LINEUP_EVIDENCE
     return {"key": href.rstrip("/").split("/")[-1], "href": href,
             "title": clean_text(match_text(r'<h1\b[^>]*>(.*?)</h1>', source)),
             "date": start_date, "endDate": end_date,
@@ -150,7 +166,7 @@ def read_detail(site, href):
             "venue": field(source, "Venue"),
             "location": field(source, "Location") or ", ".join(filter(None, [field(source, "City"), field(source, "State / region")])), "artists": names, "artistLinks": links,
             "hostLabel": host_label(source),
-            "lineupNotice": lineup_notice(source, str(schema.get("description") or "")),
+            "lineupNotice": notice, **evidence,
             "official": official, "status": field(source, "Status") or retained_status,
             "age": field(source, "Age restriction"), "original": attribute(original, "href"),
             **image_fields(image_block)}
@@ -163,8 +179,8 @@ def collect(site, today):
     for card in event_cards(shows):
         heading = match_text(r'<h3>\s*(<a\b[^>]*>.*?</a>)', card)
         href = attribute(heading, "href")
-        event = read_detail(site, href)
         names, links = billing(card)
+        event = read_detail(site, href, allow_published_empty=not names and not links)
         # The final rendered calendar is the authority for current public billing.
         event.update(title=clean_text(heading), date=attribute(card.split(">", 1)[0], "data-date"),
                      endDate=attribute(card.split(">", 1)[0], "data-end-date"),
@@ -286,3 +302,4 @@ if __name__ == "__main__":
     if not args.verify_only:
         build(args.site, isolated=args.isolated)
     verify(args.site, isolated=args.isolated)
+
