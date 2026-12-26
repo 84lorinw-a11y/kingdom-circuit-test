@@ -180,7 +180,13 @@ def check(site: Path, base: str = BASE) -> dict:
             title, status = event_details(site, attr(row.split('>', 1)[0], 'href'), base)
             titles = re.findall(r'<span class="kc-rd-event-title">(.*?)</span>', row, re.S)
             statuses = re.findall(r'<span class="kc-rd-event-status">(.*?)</span>', row, re.S)
-            if list(map(text, titles)) != [title] or list(map(text, statuses)) != ([status] if status else []):
+            # Published pages may use different capitalization for the same
+            # status (e.g. "Sold Out" on a profile and "Sold out" on the event).
+            # Preserve exact title and status-cardinality checks; compare the
+            # status meaning without treating letter case as a changed fact.
+            actual_statuses = [text(value).casefold() for value in statuses]
+            expected_statuses = [status.casefold()] if status else []
+            if list(map(text, titles)) != [title] or actual_statuses != expected_statuses:
                 failures.append(f'{profile}: event name/status mismatch for {title}')
             if 'kc-rd-show-row' in row.split('>', 1)[0]:
                 counts['showRows'] += 1
@@ -218,3 +224,4 @@ def main():
 
 if __name__ == '__main__':
     main()
+
